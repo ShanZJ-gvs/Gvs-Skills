@@ -1,0 +1,4 @@
+interface:
+  display_name: "Commit"
+  short_description: "Stage changes and write a Chinese commit message"
+  default_prompt: "Review the current git diff, decide whether it should be split, and prepare a conventional commit message in Chinese with emoji."
