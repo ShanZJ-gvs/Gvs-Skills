@@ -1,175 +1,130 @@
 ---
-name: "commit"
-description: "Use when the user wants help staging changes, reviewing diffs, splitting logical commits, or creating a conventional git commit message in Chinese with emoji."
+name: commit
+description: "用于 Git 提交：审查 diff、判断并拆分逻辑提交、暂存改动、生成中文 emoji conventional commit 提交信息。Use when the user asks to commit, stage changes, review diffs, split commits, or write a Chinese conventional commit message with emoji."
 ---
 
-# Codex Command: Commit
+# Commit
 
-This command helps you create well-formatted commits with conventional commit messages and emoji.
+帮助用户把当前改动整理成规范、可审查的 Git 提交。适用于「提交」「commit」「帮我写提交信息」「看看怎么拆 commit」等请求。
 
-## Usage
+## 硬性规则
 
-To create a commit, just type:
+- **先看 diff，再决定暂存什么**：绝不在没看内容前执行 `git add -A` / `git add .`。
+- **不提交敏感信息**：`.env*`、私钥、凭据、token、`*.pem` 等。看到疑似敏感文件先停下来问用户。
+- **尊重用户已暂存的内容**：已有 staged 内容时只提交它们，不偷偷追加或撤销；不要用 `git reset --hard`、`git checkout --` 丢弃改动。
+- **不改写历史、不推送**：除非用户明确要求，否则不 `commit --amend`、不 rebase、不 force push、不 push。
+- **hook 失败不绕过**：不要默认 `--no-verify`；只有用户明确要求时才用 `git commit --no-verify`。
+- **仓库约定优先**：仓库的 `AGENTS.md` / `CLAUDE.md` / `CONTRIBUTING.md`、commitlint 配置或历史提交格式优先（type/scope 枚举、是否带 emoji、语言、长度）。有 commitlint 时不要硬加 emoji 前缀。
+- 只提交与本次任务相关的改动；不确定是否该包含的文件先问用户。
+
+## 工作流
+
+### 1. 了解现状
+
+```bash
+git -c core.quotepath=false status --short --untracked-files=all
+git diff --staged --stat
+git diff --stat
+git log -5 --oneline
 ```
-/commit
+
+既看 staged 也看 unstaged：`git diff --staged` 看已暂存内容，`git diff` 看未暂存内容；用 `git log` 了解仓库的提交风格。
+
+### 2. 读项目约定
+
+先读仓库的 `AGENTS.md` / `CLAUDE.md` / `CONTRIBUTING.md` 以及 commitlint / husky 配置；有既有格式或 type 枚举时以仓库为准，本文的默认约定仅作兜底。
+
+### 3. 审查改动，判断是否拆分
+
+读完整 diff，按「关注点不同 / 改动类型不同 / 逻辑可独立 / 改动过大」判断是否应拆成多个 commit。
+
+需要拆分时，**先给出拆分方案**（每个 commit 包含哪些文件 + 建议 message），等用户确认后再逐个提交；不要擅自拆分或合并。
+
+### 4. 按需执行项目校验
+
+- 不要写死脚本名，也不要假定是 npm。先看 `package.json`（或其他语言的构建文件）里**实际存在**哪些脚本，再决定跑什么。
+- 包管理器按 lockfile 判断：`pnpm-lock.yaml` → pnpm、`yarn.lock` → yarn、`bun.lockb` / `bun.lock` → bun、`package-lock.json` → npm；没有 lockfile 就看 `packageManager` 字段，仍不确定再用 npm。
+- 只跑真实存在的验证命令：有 `lint` 就跑 lint，有 `build` 就跑 build，有相关 `test` 就跑测试。没有 package.json 或对应脚本时直接跳过，不算失败。
+- 仓库 `AGENTS.md` 里写明的验证命令优先于上面的推断。
+- 校验失败时报告原因，问用户「先修复还是跳过继续」，不要擅自用 `--no-verify`。
+- 校验在 stage **之前**执行——build / generate 可能产生新文件，别混进本次提交。
+
+### 5. 暂存
+
+- 用户已有 staged 内容：只提交它们，不再追加。
+- 没有 staged 内容：先 `git status` 列出涉及的文件，逐个判断后 `git add <明确路径>`；**不要** `git add -A` 或 `git add .`。
+- 排除敏感文件、凭据、`.DS_Store`、构建产物等；拿不准就先不加、问用户。
+- 不能用交互式 `git add -p`；部分暂存可按文件 `git add <file>`，或用 `git apply --cached` 应用 patch。
+
+### 6. 生成提交信息
+
+默认格式：
+
+```text
+<emoji> <type>(<scope>): <中文描述>
 ```
 
-Or with options:
+- `type` 必须来自下方白名单；`scope` 可选，用简短的英文单词表示影响范围，如 `feat(auth): 添加登录日志`。
+- 描述用中文祈使语气（「添加」而不是「添加了」）。
+- 第一行约 25 个汉字（约 50 个显示宽度）以内；仓库有 lint 规则时以仓库为准。
+- 需要说明「为什么改」「有什么影响」时写正文；破坏性变更写 footer：`BREAKING CHANGE: ...`。
+- emoji 放在 type 前只是默认样式；若仓库有 commitlint 或会影响解析，遵循仓库既有格式（可省略 emoji）。
+
+多行提交信息用 heredoc 传递：
+
+```bash
+git commit -F - <<'EOF'
+✨ feat(auth): 添加登录日志
+
+记录登录来源与失败原因，便于排查异常登录。
+BREAKING CHANGE: 旧的登录日志字段已移除。
+EOF
 ```
-/commit --no-verify
+
+#### type 白名单
+
+| type | 含义 | 常用 emoji |
+| --- | --- | --- |
+| `feat` | 新功能 | ✨ |
+| `fix` | 修复 bug | 🐛 |
+| `docs` | 文档 | 📝 |
+| `style` | 格式 / 样式 | 💄 |
+| `refactor` | 重构 | ♻️ |
+| `perf` | 性能 | ⚡️ |
+| `test` | 测试 | ✅ |
+| `chore` | 杂项 / 工具 / 依赖 | 🔧 |
+| `ci` | CI / CD | 🚀 |
+| `revert` | 回滚 | 🗑️ |
+
+#### 细分 emoji 参考
+
+以下 emoji 只是同一 type 下的细分选择，type 仍必须落在上面的白名单内：
+
+- `fix`：🚨 lint 警告 · 🔒️ 安全问题 · 🩹 非关键小修 · 🔥 删除代码/文件 · 🚑️ 关键 hotfix · ✏️ 拼写 · 🔇 移除日志 · 💚 CI 构建
+- `feat`：🌐 国际化 · 👔 业务逻辑 · 📱 响应式 · 🚸 用户体验 · 🏷️ 类型定义 · 🧵 并发/线程 · 🦺 校验 · 💫 动画/过渡 · 🗃️ 数据库变更（如 `feat(db): ...`） · 📈 埋点 · 💥 破坏性变更 · 🚩 功能开关
+- `style`：🎨 结构调整 / 格式
+- `refactor`：🏗️ 架构调整 · 🚚 移动/重命名 · ⚰️ 删除死代码
+- `test`：🧪 失败测试 · 🤡 mock · 📸 快照
+- `chore`：🧑‍💻 开发者体验 · 📦️ 构建产物/包 · ➕ 添加依赖 · ➖ 移除依赖 · 🙈 .gitignore · 📄 许可证 · 🔖 发布标签 · 👥 贡献者 · 🍱 资源文件 · ⚗️ 实验性改动 · 🚧 临时进度
+- `docs`：💡 源码注释
+- `ci`：👷 CI 配置
+
+### 7. 校验与汇报
+
+提交前检查暂存内容：
+
+```bash
+git diff --cached --check
+git diff --cached --stat
 ```
 
-## What This Command Does
+`--check` 会报告空白错误和冲突标记，有问题先修复再提交；并确认暂存内容与提交信息一致。
 
-1. Unless specified with `--no-verify`, automatically runs pre-commit checks:
-   - `npm run lint` to ensure code quality
-   - `npm run build` to verify the build succeeds
-   - `npm run generate:docs` to update documentation
-2. Checks which files are staged with `git status`
-3. If 0 files are staged, automatically adds all modified and new files with `git add`
-4. Performs a `git diff` to understand what changes are being committed
-5. Analyzes the diff to determine if multiple distinct logical changes are present
-6. If multiple distinct changes are detected, suggests breaking the commit into multiple smaller commits
-7. For each commit (or the single commit if not split), creates a commit message using emoji conventional commit format
+提交后确认并汇报：
 
-## 提交信息语言
+```bash
+git show --stat --oneline HEAD
+git status --short
+```
 
-**提交信息必须使用中文描述**。格式为 `<emoji> <type>: <中文描述>`，type 保持英文（conventional commit 规范），描述部分用中文。
-
-示例：`✨ feat: 添加用户认证系统`、`🐛 fix: 修复内存泄漏问题`
-
-## Best Practices for Commits
-
-- **Verify before committing**: Ensure code is linted, builds correctly, and documentation is updated
-- **Atomic commits**: Each commit should contain related changes that serve a single purpose
-- **Split large changes**: If changes touch multiple concerns, split them into separate commits
-- **Conventional commit format**: Use the format `<type>: <中文描述>` where type is one of:
-  - `feat`: A new feature
-  - `fix`: A bug fix
-  - `docs`: Documentation changes
-  - `style`: Code style changes (formatting, etc)
-  - `refactor`: Code changes that neither fix bugs nor add features
-  - `perf`: Performance improvements
-  - `test`: Adding or fixing tests
-  - `chore`: Changes to the build process, tools, etc.
-- **Present tense, imperative mood**: Write commit messages as commands (e.g., "add feature" not "added feature")
-- **Concise first line**: Keep the first line under 72 characters
-- **Emoji**: Each commit type is paired with an appropriate emoji:
-  - ✨ `feat`: New feature
-  - 🐛 `fix`: Bug fix
-  - 📝 `docs`: Documentation
-  - 💄 `style`: Formatting/style
-  - ♻️ `refactor`: Code refactoring
-  - ⚡️ `perf`: Performance improvements
-  - ✅ `test`: Tests
-  - 🔧 `chore`: Tooling, configuration
-  - 🚀 `ci`: CI/CD improvements
-  - 🗑️ `revert`: Reverting changes
-  - 🧪 `test`: Add a failing test
-  - 🚨 `fix`: Fix compiler/linter warnings
-  - 🔒️ `fix`: Fix security issues
-  - 👥 `chore`: Add or update contributors
-  - 🚚 `refactor`: Move or rename resources
-  - 🏗️ `refactor`: Make architectural changes
-  - 🔀 `chore`: Merge branches
-  - 📦️ `chore`: Add or update compiled files or packages
-  - ➕ `chore`: Add a dependency
-  - ➖ `chore`: Remove a dependency
-  - 🌱 `chore`: Add or update seed files
-  - 🧑‍💻 `chore`: Improve developer experience
-  - 🧵 `feat`: Add or update code related to multithreading or concurrency
-  - 🔍️ `feat`: Improve SEO
-  - 🏷️ `feat`: Add or update types
-  - 💬 `feat`: Add or update text and literals
-  - 🌐 `feat`: Internationalization and localization
-  - 👔 `feat`: Add or update business logic
-  - 📱 `feat`: Work on responsive design
-  - 🚸 `feat`: Improve user experience / usability
-  - 🩹 `fix`: Simple fix for a non-critical issue
-  - 🥅 `fix`: Catch errors
-  - 👽️ `fix`: Update code due to external API changes
-  - 🔥 `fix`: Remove code or files
-  - 🎨 `style`: Improve structure/format of the code
-  - 🚑️ `fix`: Critical hotfix
-  - 🎉 `chore`: Begin a project
-  - 🔖 `chore`: Release/Version tags
-  - 🚧 `wip`: Work in progress
-  - 💚 `fix`: Fix CI build
-  - 📌 `chore`: Pin dependencies to specific versions
-  - 👷 `ci`: Add or update CI build system
-  - 📈 `feat`: Add or update analytics or tracking code
-  - ✏️ `fix`: Fix typos
-  - ⏪️ `revert`: Revert changes
-  - 📄 `chore`: Add or update license
-  - 💥 `feat`: Introduce breaking changes
-  - 🍱 `assets`: Add or update assets
-  - ♿️ `feat`: Improve accessibility
-  - 💡 `docs`: Add or update comments in source code
-  - 🗃️ `db`: Perform database related changes
-  - 🔊 `feat`: Add or update logs
-  - 🔇 `fix`: Remove logs
-  - 🤡 `test`: Mock things
-  - 🥚 `feat`: Add or update an easter egg
-  - 🙈 `chore`: Add or update .gitignore file
-  - 📸 `test`: Add or update snapshots
-  - ⚗️ `experiment`: Perform experiments
-  - 🚩 `feat`: Add, update, or remove feature flags
-  - 💫 `ui`: Add or update animations and transitions
-  - ⚰️ `refactor`: Remove dead code
-  - 🦺 `feat`: Add or update code related to validation
-  - ✈️ `feat`: Improve offline support
-
-## Guidelines for Splitting Commits
-
-When analyzing the diff, consider splitting commits based on these criteria:
-
-1. **Different concerns**: Changes to unrelated parts of the codebase
-2. **Different types of changes**: Mixing features, fixes, refactoring, etc.
-3. **File patterns**: Changes to different types of files (e.g., source code vs documentation)
-4. **Logical grouping**: Changes that would be easier to understand or review separately
-5. **Size**: Very large changes that would be clearer if broken down
-
-## Examples
-
-Good commit messages:
-- ✨ feat: 添加用户认证系统
-- 🐛 fix: 修复渲染进程内存泄漏
-- 📝 docs: 更新 API 文档，补充新接口说明
-- ♻️ refactor: 简化解析器的错误处理逻辑
-- 🚨 fix: 修复组件文件中的 lint 警告
-- 🧑‍💻 chore: 优化开发环境工具链配置
-- 👔 feat: 实现交易记录校验业务逻辑
-- 🩹 fix: 修复头部样式细微不一致问题
-- 🚑️ fix: 修复认证流程中的关键安全漏洞
-- 🎨 style: 重新组织组件结构，提升可读性
-- 🔥 fix: 移除已废弃的旧代码
-- 🦺 feat: 添加用户注册表单输入校验
-- 💚 fix: 修复 CI 流水线测试失败问题
-- 📈 feat: 添加用户活跃度分析埋点
-- 🔒️ fix: 加强认证密码安全要求
-- ♿️ feat: 改善表单无障碍访问支持
-
-Example of splitting commits:
-- First commit: ✨ feat: 添加新版本类型定义
-- Second commit: 📝 docs: 更新新版本相关文档
-- Third commit: 🔧 chore: 更新 package.json 依赖
-- Fourth commit: 🏷️ feat: 添加新 API 端点类型定义
-- Fifth commit: 🧵 feat: 优化工作线程并发处理
-- Sixth commit: 🚨 fix: 修复新代码中的 lint 问题
-- Seventh commit: ✅ test: 添加新版本功能单元测试
-- Eighth commit: 🔒️ fix: 更新存在安全漏洞的依赖
-
-## Command Options
-
-- `--no-verify`: Skip running the pre-commit checks (lint, build, generate:docs)
-
-## Important Notes
-
-- By default, pre-commit checks (`npm run lint`, `npm run build`, `npm run generate:docs`) will run to ensure code quality
-- If these checks fail, you'll be asked if you want to proceed with the commit anyway or fix the issues first
-- If specific files are already staged, the command will only commit those files
-- If no files are staged, it will automatically stage all modified and new files
-- The commit message will be constructed based on the changes detected
-- Before committing, the command will review the diff to identify if multiple commits would be more appropriate
-- If suggesting multiple commits, it will help you stage and commit the changes separately
-- Always reviews the commit diff to ensure the message matches the changes
+向用户报告 commit hash、提交信息和涉及的文件；如果还有未提交 / 未跟踪的文件，列出来提醒用户。
