@@ -1,0 +1,4 @@
+interface:
+  display_name: "Obsidian 仓库提交"
+  short_description: "按历史时间戳格式整理并提交 Obsidian 仓库"
+  default_prompt: "Use $obsidian-vault-commit to review and commit the current Obsidian vault changes."
