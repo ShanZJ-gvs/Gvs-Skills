@@ -25,3 +25,6 @@ replay_pid*
 
 # macOS metadata
 .DS_Store
+
+# Local backups
+/.bak/
