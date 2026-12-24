@@ -22,11 +22,14 @@ ln -s "$(pwd)/skills/commit" ~/.claude/skills/commit
 
 ### Anthropic 工程文章翻译
 
-`anthropic-translate` 是 `anthropic-zh` 的项目级 Skill，需要 Python 3.10+ 和 curl。两个仓库在同一父目录时，首次安装请在 `anthropic-zh` 根目录执行以下命令。
+`anthropic-translate` 支持全局安装，需要 Python 3.10+ 和 curl。已通过 CC Switch 安装时可直接使用。手动安装到 Codex 时，在本仓库根目录执行以下命令。
 
 ```bash
-mkdir -p .agents/skills
-ln -s ../../../Gvs-Skills/skills/anthropic-translate .agents/skills/
+skills_dir="${CODEX_HOME:-$HOME/.codex}/skills"
+mkdir -p "$skills_dir"
+ln -s "$PWD/skills/anthropic-translate" "$skills_dir/"
 ```
 
-翻译前，在译库的 `.codex/agents/anthropic-translator.toml` 中为 `anthropic-translator` 配置 `model` 和 `model_reasoning_effort`。词库随 [Skill](skills/anthropic-translate/SKILL.md) 维护，草稿和译文分别保存在译库的 `.translation-work/` 和 `engineering/`。
+在 `anthropic-zh` 译库根目录调用 [Skill](skills/anthropic-translate/SKILL.md)。脚本通过 `README.md` 首行的 `# anthropic-zh` 识别译库。词库随 Skill 安装，草稿和译文分别保存在译库的 `.translation-work/` 和 `engineering/`。
+
+正文翻译使用译库的 `.codex/agents/anthropic-translator.toml` 中配置的 `model` 和 `model_reasoning_effort`。译者按主任务传入的 `SKILL.md` 绝对路径读取「译者操作」。

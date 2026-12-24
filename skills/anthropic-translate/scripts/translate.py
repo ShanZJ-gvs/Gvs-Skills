@@ -264,8 +264,9 @@ def main():
         if name == "next":
             p.add_argument("--size", type=int, default=12)
     args = parser.parse_args()
-    if (Path(".agents/skills") / SKILL_DIR.name).resolve() != SKILL_DIR:
-        raise ValueError("请从 anthropic-zh 仓库根目录运行。")
+    readme = Path("README.md")
+    if not readme.is_file() or not re.match(r"# +anthropic-zh(?:\s|$)", readme.read_text(encoding="utf-8-sig")):
+        raise ValueError("请从 anthropic-zh 译库根目录运行，README.md 首行应以 # anthropic-zh 开头。")
     if args.action == "list":
         return list_untranslated()
     if args.action == "prepare":

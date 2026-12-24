@@ -1,6 +1,6 @@
 ---
 name: anthropic-translate
-description: 在 anthropic-zh 仓库翻译 Anthropic Engineering 文章。用户只发 Anthropic 栏目或工程文章链接、选择待译编号、要求列未译文章、重新翻译或按词库校对时使用。按内置词库保留专名和技术词，输出纯中文及上中下英的 Markdown。只问链接内容时按问题回答。
+description: 仅在 anthropic-zh 译库内翻译 Anthropic Engineering 文章。用户只发 Anthropic 栏目或工程文章链接、选择待译编号、要求列未译文章、重新翻译或按词库校对时使用。按内置词库保留专名和技术词，输出纯中文及上中下英的 Markdown。只问链接内容时按问题回答。
 ---
 
 # Anthropic 工程文章翻译
@@ -9,10 +9,11 @@ description: 在 anthropic-zh 仓库翻译 Anthropic Engineering 文章。用户
 
 ## 选择文章
 
-以下命令中的 `T` 为脚本路径，每次启动新 shell 时重设或写全路径。
+保持工作目录为译库根目录。将 `S` 设为本次加载的 `SKILL.md` 所在目录的绝对路径，`T` 为脚本路径。以下示例使用 Codex 全局安装位置，其他安装方式按实际路径替换 `S`。每次启动新 shell 时重设变量或写全路径。
 
 ```sh
-T=.agents/skills/anthropic-translate/scripts/translate.py
+S="${CODEX_HOME:-$HOME/.codex}/skills/anthropic-translate"
+T="$S/scripts/translate.py"
 python3 -B "$T" list
 ```
 
@@ -25,12 +26,12 @@ python3 -B "$T" list
 
 - 仅在用户确定文章后启动翻译。目录查询、抓取、结构校验和排版由本地脚本完成。若当前已是下述译者，直接执行「译者操作」，不要再次委派。
 - 每篇文章只启动一个独立的 `anthropic-translator` 子代理。读取译库根目录下的 `.codex/agents/anthropic-translator.toml` 中的 `model` 和 `model_reasoning_effort`，不继承主会话的模型和历史。若客户端仅支持按模型启动，显式传入这两个值作为 `model` 和 `reasoning_effort`，使用 `fork_turns="none"`。若主会话已使用相同模型和推理强度，可直接执行。
-- 只传仓库路径、`W`、本 Skill 文件路径和用户对本篇的要求，明确指示子代理按「译者操作」完成初译和校对。复用同一个译者修正问题，仅处理缺失或有问题的段落。若指定模型不可用，保留进度并告知用户，切换其他模型前先询问。
+- 只传译库根目录、`W`、`$S/SKILL.md` 展开后的绝对路径和用户对本篇的要求，明确指示子代理按「译者操作」完成初译和校对。复用同一个译者修正问题，仅处理缺失或有问题的段落。若指定模型不可用，保留进度并告知用户，切换其他模型前先询问。
 - 主会话等待译者完成，核对校验结果和待确认问题，按需维护词库，再执行「校对与交付」。不在主会话中重复翻译全文。
 
 ## 译者操作
 
-从指定仓库根目录运行，设置 `T=.agents/skills/anthropic-translate/scripts/translate.py`，`W` 使用主任务给出的相对工作目录。只在该目录内写入 `zh-*.json`。不再委派，不获取网页，不修改公开文件。
+从指定译库根目录运行。用主任务提供的 `SKILL.md` 所在目录设置 `S`，再设置 `T="$S/scripts/translate.py"`。`W` 使用主任务给出的相对工作目录。只在该目录内写入 `zh-*.json`。不再委派，不获取网页，不修改公开文件。
 
 1. 执行 `python3 -B "$T" next "$W"` 读取下一批未译段落和匹配词条，长段可加 `--size 5`。如需上下文，从 `$W/source.json` 补读相关前后段、代码、表格、图注与脚注。
 2. 逐段翻译成自然、准确的简体中文。保持第一人称、条件与不确定性，保留例子、数字、计量单位、引文与限定语。不要摘要、改写观点、添评或把段落合并。全文统一术语。两版使用同一份中文。
