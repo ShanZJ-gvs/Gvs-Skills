@@ -8,7 +8,8 @@
 ```
 skills/
 ├── commit/                  # Git 提交助手:审查 diff、拆分逻辑提交、生成中文 emoji conventional commit
-└── obsidian-vault-commit/   # Obsidian 仓库提交助手:分类文件、更新 .gitignore、按 vault backup 时间格式提交
+├── obsidian-vault-commit/   # Obsidian 仓库提交助手:分类文件、更新 .gitignore、按 vault backup 时间格式提交
+└── web-typography/          # 网页字体、排版层级、长文阅读与双语混排设计
 ```
 
 ## 使用方式
