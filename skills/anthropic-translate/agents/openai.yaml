@@ -1,4 +1,4 @@
 interface:
-  display_name: "Anthropic 工程文章翻译"
-  short_description: "按项目词库翻译 Anthropic 工程文章，生成中文与逐段中英对照 Markdown"
-  default_prompt: "使用 $anthropic-translate 查看 Anthropic Engineering 目录，列出本仓库尚未翻译的文章供我选择。"
+  display_name: "Anthropic 研究文章分类收录"
+  short_description: "按四个官网栏目收录原创摘要；明确授权后才生成双版 Markdown"
+  default_prompt: "使用 $anthropic-translate 查看 Anthropic 四个研究栏目，列出本仓库尚未收录的文章供我选择。"

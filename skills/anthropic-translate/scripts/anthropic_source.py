@@ -1,4 +1,4 @@
-"""Read the public Engineering feed and turn one article into ordered Markdown blocks."""
+"""Read the public research team feeds and turn one article into ordered Markdown blocks."""
 
 import json
 import re
@@ -9,6 +9,18 @@ from urllib.parse import urljoin, urlsplit
 SITE = "https://www.anthropic.com"
 FEED = SITE + "/engineering"
 SLUG = r"[A-Za-z0-9][A-Za-z0-9_-]*"
+CATEGORIES = ("engineering", "alignment", "science", "economics")
+FEEDS = {c: SITE + "/research/team/" + c for c in CATEGORIES}
+FEEDS["engineering"] = FEED
+FEEDS["science"] = SITE + "/science"
+
+
+def team_category(teams):
+    names = {t.get("title", "").casefold() for t in teams or []}
+    for category in CATEGORIES:
+        if category in names:
+            return category
+    raise ValueError("官网未标注支持的研究栏目，请人工核对。")
 
 
 def page_url(value):
@@ -16,11 +28,14 @@ def page_url(value):
     if u.scheme != "https" or u.netloc.lower() not in ("www.anthropic.com", "anthropic.com"):
         raise ValueError("请使用 Anthropic 官网的 HTTPS 链接。")
     path = u.path.rstrip("/")
-    if path in ("", "/engineering", "/news", "/research", "/research/team/engineering"):
-        return FEED
+    if path in ("", "/research"):
+        return SITE + "/research"
+    for category, feed in FEEDS.items():
+        if path in (urlsplit(feed).path, "/research/team/" + category):
+            return feed
     match = re.fullmatch(r"/(?:engineering|research)/(" + SLUG + ")", path)
     if not match:
-        raise ValueError("只支持 Engineering 栏目及其工程文章。")
+        raise ValueError("只支持已配置的研究栏目及官网研究文章。")
     return SITE + "/research/" + match[1]
 
 
@@ -52,31 +67,39 @@ def objects(data, key):
             continue
 
 
-def catalog():
-    data = payloads(read_page(FEED))
+def catalog(category="engineering"):
+    if category not in CATEGORIES:
+        raise ValueError("未知栏目。")
+    data = payloads(read_page(FEEDS[category]))
     page = next((p for p in objects(data, "initialPage") if p.get("posts")), None)
     if not page:
-        raise ValueError("未找到 Engineering 目录。")
+        raise ValueError("未找到指定栏目目录。")
     total = re.search(r'"articleCount":(\d+),"initialPage":', data)
-    articles = {}
+    articles, linked = {}, set()
     for n in range(1, 51):
         if n > 1:
-            page = json.loads(read_page(f"{SITE}/listing/team-engineering/default/{n}"))
-        before = len(articles)
+            page = json.loads(read_page(f"{SITE}/listing/team-{category}/default/{n}"))
+        before = len(articles) + len(linked)
         for post in page["posts"]:
-            slug = post["slug"]["current"]
+            if not post.get("slug") and post.get("linkedUrl"):
+                linked.add(post["linkedUrl"])
+                continue
+            slug = (post.get("slug") or {}).get("current", "")
             if not re.fullmatch(SLUG, slug):
                 raise ValueError("无法识别的文章路径。")
-            articles[slug] = dict(slug=slug, date=post["publishedOn"][:10],
+            articles[slug.casefold()] = dict(slug=slug, category=category, date=post["publishedOn"][:10],
                                   title=post["title"].strip(), url=SITE + "/research/" + slug)
         if not page["hasNextPage"]:
             break
-        if len(articles) == before:
+        if len(articles) + len(linked) == before:
             raise ValueError("目录翻页未得到新文章，请核对官网分页。")
     else:
         raise ValueError("目录翻页异常。")
-    if total and len(articles) != int(total[1]):
-        raise ValueError(f"只取得 {len(articles)}/{total[1]} 篇，不能视为完整目录。")
+    count = len(articles) + len(linked)
+    if total and count != int(total[1]):
+        raise ValueError(f"只取得 {count}/{total[1]} 篇，不能视为完整目录。")
+    if linked:
+        print(f"{category}：另有 {len(linked)} 个非研究文章链接，已排除并需人工处理。")
     return sorted(articles.values(), key=lambda a: a["date"], reverse=True)
 
 
@@ -221,7 +244,7 @@ def blocks(article, base):
     return items
 
 
-def article_source(url):
+def article_metadata(url):
     url = page_url(url)
     data = payloads(read_page(url))
     slug = url.rsplit("/", 1)[1]
@@ -229,9 +252,13 @@ def article_source(url):
                     and a.get("slug", {}).get("current") == slug), None)
     if not article:
         raise ValueError("没有取得对应文章。请核对官网链接和页面结构。")
-    if not any(team.get("title") == "Engineering" for team in article.get("teams") or []):
-        raise ValueError("该文未标注为 Engineering，不在当前翻译范围。")
+    category = team_category(article.get("teams"))
     article = resolve_text(data, article)
     authors = [a.get("name") for a in article.get("authors") or [] if a.get("name")]
-    return dict(slug=slug, url=url, date=article["publishedOn"][:10],
-                authors=authors, blocks=blocks(article, url))
+    return dict(slug=slug, url=url, category=category, date=article["publishedOn"][:10],
+                authors=authors, title=article["title"]), article
+
+
+def article_source(url):
+    metadata, article = article_metadata(url)
+    return dict(metadata, blocks=blocks(article, metadata["url"]))
