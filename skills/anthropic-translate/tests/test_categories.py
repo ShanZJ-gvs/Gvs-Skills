@@ -33,15 +33,20 @@ class Categories(unittest.TestCase):
                 self.assertEqual(translate.present("demo"), set(translate.NAMES))
             finally:
                 os.chdir(previous)
-    def test_no_full_translation_without_permission(self):
+    def test_full_translation_workflow_without_extra_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             prev = Path.cwd()
             try:
                 os.chdir(tmp)
-                with patch.object(translate,"article_source") as read:
-                    with self.assertRaisesRegex(ValueError,"授权"):
-                        translate.prepare(source.SITE + "/research/demo")
-                    read.assert_not_called()
+                doc = {"slug":"demo", "category":"science", "date":"2026-01-01", "url":source.SITE+"/research/demo", "authors":[], "blocks":[{"id":"p000", "kind":"title", "en":"Demo"}]}
+                with patch.object(translate,"article_source",return_value=doc):
+                    translate.prepare(doc["url"])
+                work = next((translate.WORK/"demo").iterdir())
+                translate.write_json(work/"zh-001.json", {"p000":"测试"})
+                loaded, zh = translate.load_draft(work)
+                translate.render(work, loaded, zh)
+                self.assertTrue(Path("science/demo/zh.md").is_file())
+                self.assertTrue(Path("science/demo/bilingual.md").is_file())
             finally:
                 os.chdir(prev)
     def test_non_article_listing_link_is_counted_but_excluded(self):
@@ -65,7 +70,7 @@ class Categories(unittest.TestCase):
                 doc = {"slug":"demo", "category":"science", "date":"2026-01-01", "url":source.SITE+"/research/demo", "title":"Demo"}
                 with patch.object(translate, "catalog", return_value=[doc]):
                     translate.list_untranslated("science")
-                self.assertEqual(translate.read_json(translate.WORK/"catalog.json")[0]["mode"], "private_draft")
+                self.assertEqual(translate.read_json(translate.WORK/"catalog.json")[0]["mode"], "translation")
                 self.assertEqual(translate.present("demo"), set())
             finally:
                 os.chdir(prev)
@@ -81,21 +86,10 @@ class Categories(unittest.TestCase):
                 work = next((translate.WORK/"demo").iterdir())
                 translate.write_json(work/"zh-001.json", {"p000":"测试"})
                 loaded, zh = translate.load_draft(work)
-                with self.assertRaisesRegex(ValueError,"授权"):
-                    translate.render(work, loaded, zh)
                 translate.render(work, loaded, zh, private_draft=True)
                 self.assertTrue((work/"private-draft"/"zh.md").is_file())
                 self.assertTrue((work/"private-draft"/"bilingual.md").is_file())
                 self.assertFalse(Path("science/demo/zh.md").exists())
-                self.assertTrue(translate.private_draft_ready("DEMO"))
-                with patch.object(translate,"catalog",return_value=[dict(doc,title="Demo")]):
-                    translate.list_untranslated("science")
-                    self.assertEqual(translate.read_json(translate.WORK/"catalog.json"), [])
-                Path("translation-permissions.json").write_text(json.dumps({"demo":{"allow_full_translation":True,"evidence":"fixture only"}}))
-                self.assertTrue(translate.permitted("DEMO"))
-                with patch.object(translate,"catalog",return_value=[dict(doc,title="Demo")]):
-                    translate.list_untranslated("science")
-                    self.assertEqual(translate.read_json(translate.WORK/"catalog.json")[0]["mode"], "translation")
                 translate.render(work, loaded, zh)
                 self.assertTrue(Path("science/demo/zh.md").exists())
             finally:

@@ -12,7 +12,6 @@ import sys
 from anthropic_source import CATEGORIES, FEEDS, SITE, SLUG, article_source, catalog, page_url
 
 WORK = Path(".translation-work")
-PERMISSIONS = Path("translation-permissions.json")
 SKILL_DIR = Path(__file__).resolve().parents[1]
 GLOSSARY = SKILL_DIR / "references" / "glossary.json"
 NAMES = ("zh.md", "bilingual.md")
@@ -64,38 +63,6 @@ def present(slug):
             and (target / name).stat().st_size}
 
 
-def private_draft_ready(slug):
-    if not re.fullmatch(SLUG, slug) or WORK.is_symlink() or not WORK.is_dir():
-        return False
-    for article in WORK.iterdir():
-        if article.name.casefold() != slug.casefold() or article.is_symlink() or not article.is_dir():
-            continue
-        for work in article.iterdir():
-            target = work / "private-draft"
-            if (work.is_symlink() or not work.is_dir() or target.is_symlink() or not target.is_dir()):
-                continue
-            if all((target / name).is_file() and not (target / name).is_symlink()
-                   and (target / name).stat().st_size for name in NAMES):
-                return True
-    return False
-
-
-def permitted(slug):
-    if not PERMISSIONS.exists():
-        return False
-    data = read_json(PERMISSIONS)
-    if not isinstance(data, dict):
-        raise ValueError("授权记录应为 JSON 对象。")
-    entry = data.get(slug.casefold())
-    return (isinstance(entry, dict) and entry.get("allow_full_translation") is True
-            and isinstance(entry.get("evidence"), str) and bool(entry["evidence"].strip()))
-
-
-def require_permission(slug):
-    if not permitted(slug):
-        raise ValueError("未记录明确全文翻译及公开转载授权；只能在非公开草稿目录学习，不得发布。")
-
-
 def list_untranslated(category="all"):
     categories = CATEGORIES if category == "all" else (category,)
     # If a feed fails, do not leave an obsolete numbered selection.
@@ -112,16 +79,12 @@ def list_untranslated(category="all"):
             files = present(a["slug"])
             if set(NAMES) <= files:
                 continue
-            authorized = permitted(a["slug"])
-            if not authorized and private_draft_ready(a["slug"]):
-                continue
-            todo.append(dict(a, mode="translation" if authorized else "private_draft"))
+            todo.append(dict(a, mode="translation"))
             count += 1
         print(f"{section} 共 {len(articles)} 篇，本轮候选 {count} 篇（已全库去重）。")
     write_json(WORK / "catalog.json", todo)
     for i, a in enumerate(todo, 1):
-        mode = "授权全文" if a["mode"] == "translation" else "全文私密草稿（不可发布）"
-        print(f"{i}. [{a['category']}] {a['date']}  [{a['title']}]({a['url']})  {mode}")
+        print(f"{i}. [{a['category']}] {a['date']}  [{a['title']}]({a['url']})  待全文翻译或补齐")
 
 
 def selection(value):
@@ -150,8 +113,6 @@ def prepare(value, private_draft=False):
     slug = url.rsplit("/", 1)[1]
     if WORK.is_symlink() or (WORK / slug).is_symlink():
         raise ValueError("工作目录为符号链接，请核对。")
-    if not private_draft:
-        require_permission(slug)
     doc = article_source(url)
     key = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()[:12]
     work = WORK / doc["slug"] / key
@@ -321,16 +282,14 @@ def markdown(doc, zh, bilingual, private_draft=False):
     meta = (f"{byline} · {doc['date']} · [英文原文]({doc['url']}) · 非官方译文\n\n"
             f"[返回译库](../../README.md) · {switch}")
     if private_draft:
-        meta = (f"{byline} · {doc['date']} · [英文原文]({doc['url']}) · 非公开学习草稿，禁止公开转载\n\n"
+        meta = (f"{byline} · {doc['date']} · [英文原文]({doc['url']}) · 非公开学习草稿\n\n"
                 f"{switch}")
     parts = [display(title), meta, "---", *(display(b) for b in body)]
     return "\n\n".join(parts) + "\n"
 
 
 def render(work, doc, zh, private_draft=False):
-    if not private_draft:
-        require_permission(doc["slug"])
-    elif (work.is_absolute() or work.parent.parent != WORK or work.parent.name != doc["slug"]
+    if private_draft and (work.is_absolute() or work.parent.parent != WORK or work.parent.name != doc["slug"]
           or any(p.is_symlink() for p in (WORK, work.parent, work, work / "private-draft"))
           or not re.fullmatch(r"[0-9a-f]{12}", work.name)):
         raise ValueError("只能写入 prepare 生成的非公开草稿目录。")
