@@ -54,21 +54,50 @@ class Categories(unittest.TestCase):
         self.assertEqual(source.team_category([{"title":"Science"}, {"title":"Alignment"}]), "alignment")
         with self.assertRaises(ValueError):
             source.team_category([{"title":"Unknown"}])
-    def test_permission_and_summary_are_independent(self):
+    def test_summary_is_not_a_completed_translation(self):
         with tempfile.TemporaryDirectory() as tmp:
             prev = Path.cwd()
             try:
                 os.chdir(tmp)
-                body = Path("note.txt")
-                body.write_text("这是一段独立撰写的测试摘要，仅用于验证栏目化收录流程。")
-                doc = {"slug":"demo", "category":"science", "date":"2026-01-01", "url":source.SITE+"/research/demo"}
-                with patch.object(translate,"article_metadata",return_value=(doc,{})):
-                    translate.write_summary(doc["url"], "测试标题", body)
-                self.assertTrue(Path("science/demo/summary.md").is_file())
-                self.assertFalse(translate.permitted("demo"))
+                d = Path("science/demo")
+                d.mkdir(parents=True)
+                (d / "summary.md").write_text("fixture only")
+                doc = {"slug":"demo", "category":"science", "date":"2026-01-01", "url":source.SITE+"/research/demo", "title":"Demo"}
+                with patch.object(translate, "catalog", return_value=[doc]):
+                    translate.list_untranslated("science")
+                self.assertEqual(translate.read_json(translate.WORK/"catalog.json")[0]["mode"], "private_draft")
+                self.assertEqual(translate.present("demo"), set())
+            finally:
+                os.chdir(prev)
+
+    def test_private_draft_never_renders_to_public_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prev = Path.cwd()
+            try:
+                os.chdir(tmp)
+                doc = {"slug":"demo", "category":"science", "date":"2026-01-01", "url":source.SITE+"/research/demo", "authors":[], "blocks":[{"id":"p000", "kind":"title", "en":"Demo"}]}
+                with patch.object(translate,"article_source",return_value=doc):
+                    translate.prepare(doc["url"], private_draft=True)
+                work = next((translate.WORK/"demo").iterdir())
+                translate.write_json(work/"zh-001.json", {"p000":"测试"})
+                loaded, zh = translate.load_draft(work)
+                with self.assertRaisesRegex(ValueError,"授权"):
+                    translate.render(work, loaded, zh)
+                translate.render(work, loaded, zh, private_draft=True)
+                self.assertTrue((work/"private-draft"/"zh.md").is_file())
+                self.assertTrue((work/"private-draft"/"bilingual.md").is_file())
+                self.assertFalse(Path("science/demo/zh.md").exists())
+                self.assertTrue(translate.private_draft_ready("DEMO"))
+                with patch.object(translate,"catalog",return_value=[dict(doc,title="Demo")]):
+                    translate.list_untranslated("science")
+                    self.assertEqual(translate.read_json(translate.WORK/"catalog.json"), [])
                 Path("translation-permissions.json").write_text(json.dumps({"demo":{"allow_full_translation":True,"evidence":"fixture only"}}))
                 self.assertTrue(translate.permitted("DEMO"))
-                self.assertEqual(translate.article_target(doc), Path("science/demo"))
+                with patch.object(translate,"catalog",return_value=[dict(doc,title="Demo")]):
+                    translate.list_untranslated("science")
+                    self.assertEqual(translate.read_json(translate.WORK/"catalog.json")[0]["mode"], "translation")
+                translate.render(work, loaded, zh)
+                self.assertTrue(Path("science/demo/zh.md").exists())
             finally:
                 os.chdir(prev)
 

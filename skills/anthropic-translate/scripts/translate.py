@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 
-from anthropic_source import CATEGORIES, FEEDS, SITE, SLUG, article_metadata, article_source, catalog, page_url
+from anthropic_source import CATEGORIES, FEEDS, SITE, SLUG, article_source, catalog, page_url
 
 WORK = Path(".translation-work")
 PERMISSIONS = Path("translation-permissions.json")
@@ -59,9 +59,25 @@ def location(slug):
 
 def present(slug):
     target = location(slug)
-    return {name for name in (*NAMES, "summary.md") if target is not None
+    return {name for name in NAMES if target is not None
             and (target / name).is_file() and not (target / name).is_symlink()
             and (target / name).stat().st_size}
+
+
+def private_draft_ready(slug):
+    if not re.fullmatch(SLUG, slug) or WORK.is_symlink() or not WORK.is_dir():
+        return False
+    for article in WORK.iterdir():
+        if article.name.casefold() != slug.casefold() or article.is_symlink() or not article.is_dir():
+            continue
+        for work in article.iterdir():
+            target = work / "private-draft"
+            if (work.is_symlink() or not work.is_dir() or target.is_symlink() or not target.is_dir()):
+                continue
+            if all((target / name).is_file() and not (target / name).is_symlink()
+                   and (target / name).stat().st_size for name in NAMES):
+                return True
+    return False
 
 
 def permitted(slug):
@@ -77,7 +93,7 @@ def permitted(slug):
 
 def require_permission(slug):
     if not permitted(slug):
-        raise ValueError("未记录明确全文翻译及公开转载授权；仅可收录原创摘要和原文链接。")
+        raise ValueError("未记录明确全文翻译及公开转载授权；只能在非公开草稿目录学习，不得发布。")
 
 
 def list_untranslated(category="all"):
@@ -97,14 +113,14 @@ def list_untranslated(category="all"):
             if set(NAMES) <= files:
                 continue
             authorized = permitted(a["slug"])
-            if not authorized and (files & (set(NAMES) | {"summary.md"})):
+            if not authorized and private_draft_ready(a["slug"]):
                 continue
-            todo.append(dict(a, mode="translation" if authorized else "summary"))
+            todo.append(dict(a, mode="translation" if authorized else "private_draft"))
             count += 1
         print(f"{section} 共 {len(articles)} 篇，本轮候选 {count} 篇（已全库去重）。")
     write_json(WORK / "catalog.json", todo)
     for i, a in enumerate(todo, 1):
-        mode = "授权全文" if a["mode"] == "translation" else "仅摘要"
+        mode = "授权全文" if a["mode"] == "translation" else "全文私密草稿（不可发布）"
         print(f"{i}. [{a['category']}] {a['date']}  [{a['title']}]({a['url']})  {mode}")
 
 
@@ -124,44 +140,28 @@ def article_target(doc):
     return location(doc["slug"]) or Path(doc.get("category", "engineering")) / doc["slug"]
 
 
-def prepare(value):
+def prepare(value, private_draft=False):
     url = selection(value)
     if url == SITE + "/research":
         return list_untranslated()
     for category, feed in FEEDS.items():
         if url == feed:
             return list_untranslated(category)
-    require_permission(url.rsplit("/", 1)[1])
+    slug = url.rsplit("/", 1)[1]
+    if WORK.is_symlink() or (WORK / slug).is_symlink():
+        raise ValueError("工作目录为符号链接，请核对。")
+    if not private_draft:
+        require_permission(slug)
     doc = article_source(url)
     key = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()[:12]
     work = WORK / doc["slug"] / key
+    if work.is_symlink() or (work / "source.json").is_symlink():
+        raise ValueError("草稿文件为符号链接，请核对。")
     if not (work / "source.json").exists():
         write_json(work / "source.json", doc)
     print(f"{doc['blocks'][0]['en']} · {doc['date']} · {doc['category']}")
     print(f"工作目录 {work}")
     print(f"共 {len(doc['blocks'])} 个内容块，已有版本 {sorted(present(doc['slug'])) or '无'}")
-
-
-def write_summary(value, title, file):
-    url = selection(value)
-    if url in (*FEEDS.values(), SITE + "/research"):
-        raise ValueError("请选择单篇文章链接或编号。")
-    if present(url.rsplit("/", 1)[1]):
-        raise ValueError("已有收录，保留原有内容。")
-    doc, _ = article_metadata(url)
-    title = title.strip()
-    summary = file.read_text(encoding="utf-8").strip()
-    if not title or "\n" in title or not 20 <= len(summary) <= 600:
-        raise ValueError("请提供单行中文标题及 20–600 字原创简短摘要。")
-    target = article_target(doc)
-    target.mkdir(parents=True, exist_ok=True)
-    path = target / "summary.md"
-    text = (f"# {title}\n\nAnthropic {doc['category'].title()} · {doc['date']} · "
-            f"[英文原文]({doc['url']}) · 原创中文摘要（非全文译文）\n\n"
-            "[返回译库](../../README.md)\n\n---\n\n" + summary + "\n")
-    with path.open("x", encoding="utf-8") as out:
-        out.write(text)
-    print(path)
 
 
 def glossary():
@@ -297,7 +297,7 @@ def quote(text):
     return "\n".join("> " + line for line in text.splitlines())
 
 
-def markdown(doc, zh, bilingual):
+def markdown(doc, zh, bilingual, private_draft=False):
     def display(block):
         kind, en = block["kind"], block["en"]
         if "id" not in block:
@@ -320,20 +320,30 @@ def markdown(doc, zh, bilingual):
     byline = "、".join(doc["authors"]) or "Anthropic " + doc.get("category", "engineering").title()
     meta = (f"{byline} · {doc['date']} · [英文原文]({doc['url']}) · 非官方译文\n\n"
             f"[返回译库](../../README.md) · {switch}")
+    if private_draft:
+        meta = (f"{byline} · {doc['date']} · [英文原文]({doc['url']}) · 非公开学习草稿，禁止公开转载\n\n"
+                f"{switch}")
     parts = [display(title), meta, "---", *(display(b) for b in body)]
     return "\n\n".join(parts) + "\n"
 
 
-def render(work, doc, zh):
-    require_permission(doc["slug"])
+def render(work, doc, zh, private_draft=False):
+    if not private_draft:
+        require_permission(doc["slug"])
+    elif (work.is_absolute() or work.parent.parent != WORK or work.parent.name != doc["slug"]
+          or any(p.is_symlink() for p in (WORK, work.parent, work, work / "private-draft"))
+          or not re.fullmatch(r"[0-9a-f]{12}", work.name)):
+        raise ValueError("只能写入 prepare 生成的非公开草稿目录。")
     check(doc, zh)
-    target = article_target(doc)
+    target = work / "private-draft" if private_draft else article_target(doc)
     if target.parent.is_symlink() or target.is_symlink():
         raise ValueError("输出目录为符号链接，请核对。")
-    results = {n: markdown(doc, zh, n == "bilingual.md") for n in NAMES}
+    results = {n: markdown(doc, zh, n == "bilingual.md", private_draft) for n in NAMES}
     if any((target/n).is_symlink() or ((target/n).exists() and
            (target/n).read_text(encoding="utf-8") != results[n]) for n in NAMES):
-        target = work / "preview"
+        target = work / ("private-preview" if private_draft else "preview")
+        if target.is_symlink():
+            raise ValueError("预览目录为符号链接，请核对。")
         print("保留已有译文。新版仅写入预览目录，请先比较差异。")
     target.mkdir(parents=True, exist_ok=True)
     for name, text in results.items():
@@ -347,34 +357,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("list").add_argument("--category", choices=("all", *CATEGORIES), default="all")
-    commands.add_parser("prepare").add_argument("url_or_number")
-    summary = commands.add_parser("summary")
-    summary.add_argument("url_or_number")
-    summary.add_argument("--title", required=True)
-    summary.add_argument("--file", type=Path, required=True)
+    prepare_parser = commands.add_parser("prepare")
+    prepare_parser.add_argument("url_or_number")
+    prepare_parser.add_argument("--private-draft", action="store_true")
     for name in ("next", "check", "render"):
         p = commands.add_parser(name)
         p.add_argument("work", type=Path)
         if name == "next":
             p.add_argument("--size", type=int, default=12)
+        if name == "render":
+            p.add_argument("--private-draft", action="store_true")
     args = parser.parse_args()
     readme = Path("README.md")
     if not readme.is_file() or not re.match(r"# +anthropic-zh(?:\s|$)", readme.read_text(encoding="utf-8-sig")):
         raise ValueError("请从 anthropic-zh 译库根目录运行，README.md 首行应以 # anthropic-zh 开头。")
     if args.action == "list":
         return list_untranslated(args.category)
-    if args.action == "summary":
-        return write_summary(args.url_or_number, args.title, args.file)
     if args.action == "prepare":
-        return prepare(args.url_or_number)
+        return prepare(args.url_or_number, args.private_draft)
     doc, zh = load_draft(args.work)
-    require_permission(doc["slug"])
     if args.action == "next":
         show_batch(doc, zh, args.size)
     elif args.action == "check":
         check(doc, zh)
     else:
-        render(args.work, doc, zh)
+        render(args.work, doc, zh, args.private_draft)
 
 
 if __name__ == "__main__":
