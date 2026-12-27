@@ -1,0 +1,10 @@
+{
+  "name": "gvs-skills",
+  "version": "0.1.0",
+  "description": "Reusable Git, Obsidian, and web typography skills.",
+  "author": {
+    "name": "ShanZJ-gvs"
+  },
+  "repository": "https://github.com/ShanZJ-gvs/Gvs-Skills",
+  "license": "Apache-2.0"
+}

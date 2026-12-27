@@ -1,0 +1,18 @@
+{
+  "name": "gvs-skills",
+  "version": "0.1.0",
+  "description": "Reusable Git, Obsidian, and web typography skills.",
+  "author": {
+    "name": "ShanZJ-gvs"
+  },
+  "repository": "https://github.com/ShanZJ-gvs/Gvs-Skills",
+  "license": "Apache-2.0",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Gvs Skills",
+    "shortDescription": "Git、Obsidian 与网页排版 Skill",
+    "longDescription": "Gvs-Skills 个人通用技能集合，包含 Git 提交、Obsidian 提交和网页字体排版。",
+    "developerName": "ShanZJ-gvs",
+    "category": "Productivity"
+  }
+}

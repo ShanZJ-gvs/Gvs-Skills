@@ -1,0 +1,14 @@
+{
+  "name": "gvs-skills",
+  "owner": {
+    "name": "ShanZJ-gvs"
+  },
+  "plugins": [
+    {
+      "name": "gvs-skills",
+      "source": "./",
+      "description": "Reusable Git, Obsidian, and web typography skills."
+    }
+  ],
+  "description": "Reusable personal skills by ShanZJ-gvs."
+}

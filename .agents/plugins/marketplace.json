@@ -1,0 +1,20 @@
+{
+  "name": "gvs-skills",
+  "interface": {
+    "displayName": "Gvs Skills"
+  },
+  "plugins": [
+    {
+      "name": "gvs-skills",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
