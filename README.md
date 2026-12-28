@@ -57,5 +57,3 @@ ln -s "$(pwd)/skills/commit" ~/.agents/skills/commit
 ```
 
 也可以继续通过 CC Switch 从本仓库安装所需的独立 Skill。普通本地 Skill 使用其自身名称；OpenCode 可通过 Skill 工具加载 `commit`，Antigravity 可使用 `/commit`。上述 Claude Code 与 Codex 的 Plugin 命名空间不会自动移植到其他工具。
-
-项目专用 Anthropic 翻译 Skill 已迁移至 [anthropic-zh](https://github.com/ShanZJ-gvs/anthropic-zh/tree/main/skills/anthropic-translate)。
